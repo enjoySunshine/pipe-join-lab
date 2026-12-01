@@ -1,0 +1,20 @@
+{
+  "name": "pipe-join-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-pipe union performance lab: exact 126/22 polygon outputs and a >2x median speedup via a direct 2D cross-section union kernel, with a browser dashboard and orbit viewer.",
+  "scripts": {
+    "build": "node build-web.js",
+    "bench": "node bench-compare.js",
+    "bench:stable": "node bench-compare.js --runs 5",
+    "serve": "node server.js 8123",
+    "verify:browser": "node verify-browser.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "esbuild": "^0.25.5"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

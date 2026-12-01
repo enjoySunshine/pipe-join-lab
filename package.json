@@ -5,7 +5,12 @@
   "description": "",
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "lint": "standardx 'packages/**/*.js'"
+    "lint": "standardx 'packages/**/*.js'",
+    "lab:bench": "node lab/bench-compare.js",
+    "lab:bench:stable": "node lab/bench-compare.js --runs 5",
+    "lab:web": "node lab/build-web.js",
+    "lab:serve": "node lab/server.js 8123",
+    "lab:verify-browser": "cd lab && node verify-browser.js"
   },
   "license": "MIT",
   "workspaces": [

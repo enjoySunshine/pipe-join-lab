@@ -1,0 +1,12 @@
+const path = require('path')
+const ROOT = '/workspace/lab/baseline/src-old'
+const { cylinder } = require(path.join(ROOT, 'primitives'))
+const unionSub = require(path.join(ROOT, 'operations/booleans/unionGeom3Sub'))
+const retessellate = require(path.join(ROOT, 'operations/modifiers/retessellate'))
+const geom3 = require(path.join(ROOT, 'geometries/geom3'))
+const tubeA = cylinder({ radius: 10, height: 20, segments: 96 })
+const tubeB = cylinder({ radius: 10, height: 20, segments: 96, center: [6, 0, 0] })
+const raw = unionSub(tubeA, tubeB)
+console.error('raw', geom3.toPolygons(raw).length)
+for (let i = 0; i < 20; i++) retessellate(raw)
+console.error('done')

@@ -1,0 +1,122 @@
+{
+  "loads": [
+    {
+      "load": 1,
+      "timing": {
+        "oldMedianMs": 36.70000000298023,
+        "newMedianMs": 0.29999999701976776,
+        "oldSamplesMs": [
+          44.20000000298023,
+          72.29999999701977,
+          36.70000000298023,
+          27.099999994039536,
+          26.599999994039536
+        ],
+        "newSamplesMs": [
+          0.3999999910593033,
+          0.4000000059604645,
+          0.29999999701976776,
+          0.29999999701976776,
+          0.20000000298023224
+        ],
+        "oldSortedMs": [
+          26.599999994039536,
+          27.099999994039536,
+          36.70000000298023,
+          44.20000000298023,
+          72.29999999701977
+        ],
+        "newSortedMs": [
+          0.20000000298023224,
+          0.29999999701976776,
+          0.29999999701976776,
+          0.3999999910593033,
+          0.4000000059604645
+        ],
+        "ratio": 0.008174386839111885,
+        "speedup": 122.33333455853995,
+        "pass": true
+      },
+      "timingRow": {
+        "old": "36.7000",
+        "new": "0.3000",
+        "ratio": "0.00817",
+        "pass": "true"
+      },
+      "checks": {
+        "volume96Text": true,
+        "count96Text": true,
+        "volume8Text": true,
+        "count8Text": true,
+        "timingPassAttr": true,
+        "timingGlobalPass": true,
+        "ratioUnderHalf": true,
+        "count96Computed": true,
+        "volume96Computed": true,
+        "count8Computed": true,
+        "volume8Computed": true
+      },
+      "oldMaxY8": 10.000000000000002
+    },
+    {
+      "load": 2,
+      "timing": {
+        "oldMedianMs": 24.299999997019768,
+        "newMedianMs": 0.30000001192092896,
+        "oldSamplesMs": [
+          45.099999994039536,
+          59.900000005960464,
+          24.299999997019768,
+          23.099999994039536,
+          23.900000005960464
+        ],
+        "newSamplesMs": [
+          0.3999999910593033,
+          0.30000001192092896,
+          0.19999998807907104,
+          0.30000001192092896,
+          0.19999998807907104
+        ],
+        "oldSortedMs": [
+          23.099999994039536,
+          23.900000005960464,
+          24.299999997019768,
+          45.099999994039536,
+          59.900000005960464
+        ],
+        "newSortedMs": [
+          0.19999998807907104,
+          0.19999998807907104,
+          0.30000001192092896,
+          0.30000001192092896,
+          0.3999999910593033
+        ],
+        "ratio": 0.012345679504433002,
+        "speedup": 80.9999967714152,
+        "pass": true
+      },
+      "timingRow": {
+        "old": "24.3000",
+        "new": "0.3000",
+        "ratio": "0.01235",
+        "pass": "true"
+      },
+      "checks": {
+        "volume96Text": true,
+        "count96Text": true,
+        "volume8Text": true,
+        "count8Text": true,
+        "timingPassAttr": true,
+        "timingGlobalPass": true,
+        "ratioUnderHalf": true,
+        "count96Computed": true,
+        "volume96Computed": true,
+        "count8Computed": true,
+        "volume8Computed": true
+      },
+      "oldMaxY8": 10.000000000000002
+    }
+  ],
+  "rootRedirectUrl": "http://127.0.0.1:8123/lab/index.html",
+  "consoleErrors": []
+}

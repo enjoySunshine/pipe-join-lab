@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>pipe-join-lab · 两根管子并接性能实验</title>
+<style>
+  :root {
+    --ink: #16263a;
+    --muted: #5b6b80;
+    --line: #d8e2ee;
+    --card: #ffffff;
+    --bg: #eef3f8;
+    --accent: #0f766e;
+    --accent-ink: #0b5c55;
+    --amber: #d97706;
+    --ok: #15803d;
+    --bad: #b91c1c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.55;
+  }
+  header.page {
+    padding: 22px 28px 14px;
+    background: linear-gradient(120deg, #10233a 0%, #173a5e 60%, #0f766e 140%);
+    color: #eef6ff;
+  }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: 0.5px; }
+  header.page p { margin: 0; color: #c6d8ec; font-size: 13.5px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 8px; }
+  .grid { display: grid; grid-template-columns: minmax(360px, 460px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: 0 6px 22px rgba(22, 38, 58, 0.06);
+    margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 10px; font-size: 15px; color: var(--accent-ink); display: flex; align-items: center; gap: 8px; }
+  .card h2 .tag { font-size: 11px; font-weight: 600; color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 9px; }
+  .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .kv:last-child { border-bottom: none; }
+  .kv .k { color: var(--muted); font-size: 13.5px; }
+  .kv .v { font-family: var(--mono); font-size: 15px; font-weight: 600; text-align: right; word-break: break-all; }
+  .big-values { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 10px; }
+  .big-value { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #f8fbfe; }
+  .big-value .label { font-size: 12px; color: var(--muted); }
+  .big-value .num { font-family: var(--mono); font-size: 15px; font-weight: 700; color: #0e2a47; margin-top: 2px; word-break: break-all; letter-spacing: -0.2px; }
+  .check { font-size: 12.5px; margin-top: 8px; font-weight: 600; }
+  .check.ok { color: var(--ok); }
+  .check.bad { color: var(--bad); }
+  .timing-line {
+    font-family: var(--mono);
+    font-size: 14px;
+    background: #0e2236;
+    color: #dcebfb;
+    border-radius: 10px;
+    padding: 12px 14px;
+    line-height: 1.9;
+    word-break: break-word;
+  }
+  .timing-line .old { color: #ffb4a2; }
+  .timing-line .new { color: #8ef0c8; font-weight: 700; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .badge.pass { background: #dcfce7; color: var(--ok); border: 1px solid #86efac; }
+  .badge.fail { background: #fee2e2; color: var(--bad); border: 1px solid #fca5a5; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .viewer-card { padding: 12px 12px 10px; }
+  .viewer-wrap { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  #viewer { display: block; width: 100%; height: 560px; touch-action: none; background: #eef4fa; }
+  .viewer-controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px 6px 2px; font-size: 13px; color: var(--muted); }
+  .viewer-controls label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; user-select: none; }
+  .viewer-controls button {
+    border: 1px solid var(--line); background: #f6f9fc; color: var(--ink);
+    border-radius: 8px; padding: 5px 12px; font-size: 13px; cursor: pointer;
+  }
+  .viewer-controls button:hover { background: #e8f1f9; }
+  .hint { position: absolute; left: 12px; bottom: 10px; background: rgba(14, 34, 54, 0.72); color: #eaf3ff; font-size: 12px; padding: 5px 10px; border-radius: 8px; pointer-events: none; }
+  footer.page-footer {
+    max-width: 1280px; margin: 6px auto 26px; padding: 14px 24px 0;
+    color: var(--muted); font-size: 13.5px;
+  }
+  footer .footer-box { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; font-family: var(--mono); color: #234; }
+  .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; margin-right: 7px; vertical-align: middle; }
+  html[data-lab-pass="true"] .status-dot { background: #22c55e; }
+  html[data-lab-pass="false"] .status-dot { background: #ef4444; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>pipe-join-lab · 两根管子并接（union）性能实验</h1>
+  <p>两根半径 10、高度 20 的 Z 向圆管：第一根中心 (0,0)，第二根中心 (6,0)；截面分别取 96 段（计时 workload）与 8 段（只核对）。计时只包住并的那一下：扔 2 遍预热，连续 5 遍，从小到大取第 3 个为中间数。</p>
+</header>
+
+<main>
+  <div class="grid">
+    <section class="panel-col">
+      <div class="card" id="row96" data-verified="pending">
+        <h2>96 段并完 <span class="tag">计时组</span></h2>
+        <div class="big-values">
+          <div class="big-value">
+            <div class="label">并集体积</div>
+            <div class="num" id="volume96">8641.314709438946</div>
+          </div>
+          <div class="big-value">
+            <div class="label">多边形个数</div>
+            <div class="num" id="count96">126</div>
+          </div>
+        </div>
+        <div class="kv"><span class="k">外接范围（读模型核对）</span><span class="v" id="bounds96">x [-10, 16]　y [-10, 10]　z [-10, 10]</span></div>
+        <div class="check" id="check96">正在用新内核复核…</div>
+      </div>
+
+      <div class="card" id="timingCard">
+        <h2>五遍中间毫秒 <span class="tag">同页双引擎</span></h2>
+        <div class="timing-line" id="timingRow" data-pass="pending">
+          <span class="status-dot"></span>
+          旧中间数 <span class="old" id="oldMedian">测量中…</span> ms
+          → 新中间数 <span class="new" id="newMedian">测量中…</span> ms
+          ｜ 新/旧 <span id="ratio">–</span>
+          ｜ 判据 &lt; 0.5：<span class="badge" id="passBadge">等待计时…</span>
+        </div>
+        <div class="note">协议：管子只造一次，造管与量体积不计时；并集先算 2 遍丢掉，再连续 5 遍只包住“并的那一下”，五个毫秒从小到大取第 3 个为中间数。旧算法是改动前的原始 BSP + 扫掠重剖分快照（<code>lab/baseline/src-old</code>），新算法是直接二维截面并核（<code>booleans.pipeUnion</code>）。改前 Node 同协议记录的旧中间数约 <span id="recordedOld">47.44</span> ms（<code>lab/baseline-timing.json</code>）；本页每次刷新都在当前浏览器进程里把两套引擎各跑一遍。刷新两次，体积与 126 不变，同一行里的新中间数始终不到旧的一半。</div>
+      </div>
+
+      <div class="card" id="row8" data-verified="pending">
+        <h2>8 段核对 <span class="tag">不参与五遍计时</span></h2>
+        <div class="big-values">
+          <div class="big-value">
+            <div class="label">8 段体积</div>
+            <div class="num" id="volume8">7907.737367038066</div>
+          </div>
+          <div class="big-value">
+            <div class="label">8 段多边形</div>
+            <div class="num" id="count8">22</div>
+          </div>
+        </div>
+        <div class="note" id="y8note">纵坐标正方向那一端的浮点读数保持 10.000000000000002（旧算法）这一组数。</div>
+        <div class="check" id="check8">正在核对…</div>
+      </div>
+    </section>
+
+    <section class="card viewer-card">
+      <h2>接好的这一根 · 可旋转查看 <span class="tag">拖动 / 滚轮</span></h2>
+      <div class="viewer-wrap">
+        <canvas id="viewer" aria-label="两根管子并接后的三维模型，可拖动旋转"></canvas>
+        <div class="hint">拖动旋转 · 滚轮缩放 · 橙色线为两管相交接缝（x≈3 一带），青色线为第二根中心 x=6</div>
+      </div>
+      <div class="viewer-controls">
+        <label><input type="checkbox" id="autoRotate" checked /> 自动慢转</label>
+        <label><input type="checkbox" id="wireframe" checked />  facet 棱线</label>
+        <label><input type="checkbox" id="showBounds" checked /> 外接范围框</label>
+        <button type="button" id="resetView">复位视角</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="page-footer">
+  <div class="footer-box" id="footer8">8 段：体积 7907.737367038066　多边形 22</div>
+  <div class="note" style="margin-top:8px">96 段与 8 段分开读：不把 8 段的 22 个面拿去跟 96 段的 126 比。打印前先看体积、多边形和中间毫秒三样。</div>
+</footer>
+
+<script src="web/vendor/old.bundle.js"></script>
+<script src="web/vendor/new.bundle.js"></script>
+<script src="web/viewer.js"></script>
+<script src="web/app.js"></script>
+</body>
+</html>

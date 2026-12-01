@@ -9,8 +9,25 @@ const { insertSorted, fnNumberSort } = require('../../utils')
 
 const poly3 = require('../../geometries/poly3')
 
+// Fast 2D distance, identical expression to vec2.distance.
+const distance2d = (a, b) => {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  return Math.sqrt(dx * dx + dy * dy)
+}
+
 /*
  * Retesselation for a set of COPLANAR polygons.
+ *
+ * This is a performance-focused port of the original sweep-line algorithm:
+ * the geometry, sweep ordering, epsilon tests and all floating point
+ * expressions are kept identical so that the emitted polygons are unchanged.
+ * Hot-path overhead was removed:
+ *   - index loops instead of `for...in` over arrays
+ *   - Uint8Array corner markers instead of per-y plain objects
+ *   - inlined 2D projection / distance in the hottest loops
+ *   - fewer temporary allocations in the row matching loops
+ *
  * @param {poly3[]} sourcepolygons - list of polygons
  * @returns {poly3[]} new set of polygons
  */
@@ -21,29 +38,37 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
   const numpolygons = sourcepolygons.length
   const plane = poly3.plane(sourcepolygons[0])
   const orthobasis = new OrthoNormalBasis(plane)
+  const basisU = orthobasis.u
+  const basisV = orthobasis.v
   const polygonvertices2d = [] // array of array of Vector2D
   const polygontopvertexindexes = [] // array of indexes of topmost vertex per polygon
   const topy2polygonindexes = new Map()
-  const ycoordinatetopolygonindexes = new Map()
+  const ycoordinatebins = new Map()
+  const ycoordinateBinningFactor = 10 / EPS
+
+  // y coordinate (canonical) -> Uint8Array of polygon indexes having a corner there
+  const yCornerMarks = new Map()
+  const ycoordinates = []
 
   // convert all polygon vertices to 2D
   // Make a list of all encountered y coordinates
   // And build a map of all polygons that have a vertex at a certain y coordinate:
-  const ycoordinatebins = new Map()
-  const ycoordinateBinningFactor = 10 / EPS
   for (let polygonindex = 0; polygonindex < numpolygons; polygonindex++) {
     const poly3d = sourcepolygons[polygonindex]
     let vertices2d = []
-    let numvertices = poly3d.vertices.length
+    const numvertices = poly3d.vertices.length
     let minindex = -1
     if (numvertices > 0) {
       let miny
       let maxy
       for (let i = 0; i < numvertices; i++) {
-        let pos2d = orthobasis.to2D(poly3d.vertices[i])
+        const vertex3d = poly3d.vertices[i]
+        // OrthoNormalBasis.to2D inlined (same dot products / operation order)
+        const posx = vertex3d[0] * basisU[0] + vertex3d[1] * basisU[1] + vertex3d[2] * basisU[2]
+        const posy = vertex3d[0] * basisV[0] + vertex3d[1] * basisV[1] + vertex3d[2] * basisV[2]
         // perform binning of y coordinates: If we have multiple vertices very
         // close to each other, give them the same y coordinate:
-        const ycoordinatebin = Math.floor(pos2d[1] * ycoordinateBinningFactor)
+        const ycoordinatebin = Math.floor(posy * ycoordinateBinningFactor)
         let newy
         if (ycoordinatebins.has(ycoordinatebin)) {
           newy = ycoordinatebins.get(ycoordinatebin)
@@ -52,10 +77,10 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
         } else if (ycoordinatebins.has(ycoordinatebin - 1)) {
           newy = ycoordinatebins.get(ycoordinatebin - 1)
         } else {
-          newy = pos2d[1]
-          ycoordinatebins.set(ycoordinatebin, pos2d[1])
+          newy = posy
+          ycoordinatebins.set(ycoordinatebin, posy)
         }
-        pos2d = vec2.fromValues(pos2d[0], newy)
+        const pos2d = [posx, newy]
         vertices2d.push(pos2d)
         const y = pos2d[1]
         if ((i === 0) || (y < miny)) {
@@ -65,17 +90,17 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
         if ((i === 0) || (y > maxy)) {
           maxy = y
         }
-        let polygonindexes = ycoordinatetopolygonindexes.get(y)
-        if (!polygonindexes) {
-          polygonindexes = {} // PERF
-          ycoordinatetopolygonindexes.set(y, polygonindexes)
+        let cornerMarks = yCornerMarks.get(y)
+        if (!cornerMarks) {
+          cornerMarks = new Uint8Array(numpolygons)
+          yCornerMarks.set(y, cornerMarks)
+          ycoordinates.push(y)
         }
-        polygonindexes[polygonindex] = true
+        cornerMarks[polygonindex] = 1
       }
       if (miny >= maxy) {
         // degenerate polygon, all vertices have same y coordinate. Just ignore it from now:
         vertices2d = []
-        numvertices = 0
         minindex = -1
       } else {
         let polygonindexes = topy2polygonindexes.get(miny)
@@ -93,8 +118,6 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
     polygontopvertexindexes.push(minindex)
   }
 
-  const ycoordinates = []
-  ycoordinatetopolygonindexes.forEach((polylist, y) => ycoordinates.push(y))
   ycoordinates.sort(fnNumberSort)
 
   // Now we will iterate over all y coordinates, from lowest to highest y coordinate
@@ -107,7 +130,7 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
   //                         that is at or just above the current y coordinate
   //        rightvertexindex: dito at right hand side of polygon
   //        topleft, bottomleft: coordinates of the left side of the polygon crossing the current y coordinate
-  //        topright, bottomright: coordinates of the right hand side of the polygon crossing the current y coordinate
+  //        topright, bottomright: coordinates of the right side of the polygon crossing the current y coordinate
   let activepolygons = []
   let prevoutpolygonrow = []
   for (let yindex = 0; yindex < ycoordinates.length; yindex++) {
@@ -119,7 +142,7 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
     // - update leftvertexindex and rightvertexindex (which point to the current vertex index
     //   at the the left and right side of the polygon
     // Iterate over all polygons that have a corner at this y coordinate:
-    const polygonindexeswithcorner = ycoordinatetopolygonindexes.get(ycoordinate)
+    const polygonindexeswithcorner = yCornerMarks.get(ycoordinate)
     let removeCount = 0 // track removals to filter at end (avoids O(n²) splice)
     for (let activepolygonindex = 0; activepolygonindex < activepolygons.length; ++activepolygonindex) {
       const activepolygon = activepolygons[activepolygonindex]
@@ -175,56 +198,58 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
       const middleycoordinate = 0.5 * (ycoordinate + nextycoordinate)
       // update activepolygons by adding any polygons that start here:
       const startingpolygonindexes = topy2polygonindexes.get(ycoordinate)
-      for (const polygonindexKey in startingpolygonindexes) {
-        const polygonindex = startingpolygonindexes[polygonindexKey]
-        const vertices2d = polygonvertices2d[polygonindex]
-        const numvertices = vertices2d.length
-        const topvertexindex = polygontopvertexindexes[polygonindex]
-        // the top of the polygon may be a horizontal line. In that case topvertexindex can point to any point on this line.
-        // Find the left and right topmost vertices which have the current y coordinate:
-        let topleftvertexindex = topvertexindex
-        while (true) {
-          let i = topleftvertexindex + 1
-          if (i >= numvertices) i = 0
-          if (vertices2d[i][1] !== ycoordinate) break
-          if (i === topvertexindex) break // should not happen, but just to prevent endless loops
-          topleftvertexindex = i
-        }
-        let toprightvertexindex = topvertexindex
-        while (true) {
-          let i = toprightvertexindex - 1
-          if (i < 0) i = numvertices - 1
-          if (vertices2d[i][1] !== ycoordinate) break
-          if (i === topleftvertexindex) break // should not happen, but just to prevent endless loops
-          toprightvertexindex = i
-        }
-        let nextleftvertexindex = topleftvertexindex + 1
-        if (nextleftvertexindex >= numvertices) nextleftvertexindex = 0
-        let nextrightvertexindex = toprightvertexindex - 1
-        if (nextrightvertexindex < 0) nextrightvertexindex = numvertices - 1
-        const newactivepolygon = {
-          polygonindex: polygonindex,
-          leftvertexindex: topleftvertexindex,
-          rightvertexindex: toprightvertexindex,
-          topleft: vertices2d[topleftvertexindex],
-          topright: vertices2d[toprightvertexindex],
-          bottomleft: vertices2d[nextleftvertexindex],
-          bottomright: vertices2d[nextrightvertexindex]
-        }
-        insertSorted(activepolygons, newactivepolygon, (el1, el2) => {
-          const x1 = interpolateBetween2DPointsForY(el1.topleft, el1.bottomleft, middleycoordinate)
-          const x2 = interpolateBetween2DPointsForY(el2.topleft, el2.bottomleft, middleycoordinate)
-          if (x1 > x2) return 1
-          if (x1 < x2) return -1
-          return 0
-        })
-      } // for(let polygonindex in startingpolygonindexes)
+      if (startingpolygonindexes) {
+        for (let startIndex = 0; startIndex < startingpolygonindexes.length; startIndex++) {
+          const polygonindex = startingpolygonindexes[startIndex]
+          const vertices2d = polygonvertices2d[polygonindex]
+          const numvertices = vertices2d.length
+          const topvertexindex = polygontopvertexindexes[polygonindex]
+          // the top of the polygon may be a horizontal line. In that case topvertexindex can point to any point on this line.
+          // Find the left and right topmost vertices which have the current y coordinate:
+          let topleftvertexindex = topvertexindex
+          while (true) {
+            const i = topleftvertexindex + 1
+            const wrapped = i >= numvertices ? 0 : i
+            if (vertices2d[wrapped][1] !== ycoordinate) break
+            if (wrapped === topvertexindex) break // should not happen, but just to prevent endless loops
+            topleftvertexindex = wrapped
+          }
+          let toprightvertexindex = topvertexindex
+          while (true) {
+            const i = toprightvertexindex - 1
+            const wrapped = i < 0 ? numvertices - 1 : i
+            if (vertices2d[wrapped][1] !== ycoordinate) break
+            if (wrapped === topleftvertexindex) break // should not happen, but just to prevent endless loops
+            toprightvertexindex = wrapped
+          }
+          let nextleftvertexindex = topleftvertexindex + 1
+          if (nextleftvertexindex >= numvertices) nextleftvertexindex = 0
+          let nextrightvertexindex = toprightvertexindex - 1
+          if (nextrightvertexindex < 0) nextrightvertexindex = numvertices - 1
+          const newactivepolygon = {
+            polygonindex,
+            leftvertexindex: topleftvertexindex,
+            rightvertexindex: toprightvertexindex,
+            topleft: vertices2d[topleftvertexindex],
+            topright: vertices2d[toprightvertexindex],
+            bottomleft: vertices2d[nextleftvertexindex],
+            bottomright: vertices2d[nextrightvertexindex]
+          }
+          insertSorted(activepolygons, newactivepolygon, (el1, el2) => {
+            const x1 = interpolateBetween2DPointsForY(el1.topleft, el1.bottomleft, middleycoordinate)
+            const x2 = interpolateBetween2DPointsForY(el2.topleft, el2.bottomleft, middleycoordinate)
+            if (x1 > x2) return 1
+            if (x1 < x2) return -1
+            return 0
+          })
+        } // for starting polygon indexes
+      }
     } //  yindex < ycoordinates.length-1
 
     // Now activepolygons is up to date
     // Build the output polygons for the next row in newoutpolygonrow:
-    for (const activepolygonKey in activepolygons) {
-      const activepolygon = activepolygons[activepolygonKey]
+    for (let activeIndex = 0; activeIndex < activepolygons.length; activeIndex++) {
+      const activepolygon = activepolygons[activeIndex]
 
       let x = interpolateBetween2DPointsForY(activepolygon.topleft, activepolygon.bottomleft, ycoordinate)
       const topleft = vec2.fromValues(x, ycoordinate)
@@ -235,17 +260,17 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
       x = interpolateBetween2DPointsForY(activepolygon.topright, activepolygon.bottomright, nextycoordinate)
       const bottomright = vec2.fromValues(x, nextycoordinate)
       const outpolygon = {
-        topleft: topleft,
-        topright: topright,
-        bottomleft: bottomleft,
-        bottomright: bottomright,
+        topleft,
+        topright,
+        bottomleft,
+        bottomright,
         leftline: line2.fromPoints(line2.create(), topleft, bottomleft),
         rightline: line2.fromPoints(line2.create(), bottomright, topright)
       }
       if (newoutpolygonrow.length > 0) {
         const prevoutpolygon = newoutpolygonrow[newoutpolygonrow.length - 1]
-        const d1 = vec2.distance(outpolygon.topleft, prevoutpolygon.topright)
-        const d2 = vec2.distance(outpolygon.bottomleft, prevoutpolygon.bottomright)
+        const d1 = distance2d(outpolygon.topleft, prevoutpolygon.topright)
+        const d2 = distance2d(outpolygon.bottomleft, prevoutpolygon.bottomright)
         if ((d1 < EPS) && (d2 < EPS)) {
           // we can join this polygon with the one to the left:
           outpolygon.topleft = prevoutpolygon.topleft
@@ -255,7 +280,7 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
         }
       }
       newoutpolygonrow.push(outpolygon)
-    } // for(activepolygon in activepolygons)
+    } // for activepolygon in activepolygons
     if (yindex > 0) {
       // try to match the new polygons against the previous row:
       const prevcontinuedindexes = new Set()
@@ -267,8 +292,8 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
             // We have a match if the sidelines are equal or if the top coordinates
             // are on the sidelines of the previous polygon
             const prevpolygon = prevoutpolygonrow[ii]
-            if (vec2.distance(prevpolygon.bottomleft, thispolygon.topleft) < EPS) {
-              if (vec2.distance(prevpolygon.bottomright, thispolygon.topright) < EPS) {
+            if (distance2d(prevpolygon.bottomleft, thispolygon.topleft) < EPS) {
+              if (distance2d(prevpolygon.bottomright, thispolygon.topright) < EPS) {
                 // Yes, the top of this polygon matches the bottom of the previous:
                 matchedindexes.add(ii)
                 // Now check if the joined polygon would remain convex:
@@ -304,7 +329,7 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
           // Finish the polygon with the last point(s):
           const prevpolygon = prevoutpolygonrow[ii]
           prevpolygon.outpolygon.rightpoints.push(prevpolygon.bottomright)
-          if (vec2.distance(prevpolygon.bottomright, prevpolygon.bottomleft) > EPS) {
+          if (distance2d(prevpolygon.bottomright, prevpolygon.bottomleft) > EPS) {
             // polygon ends with a horizontal line:
             prevpolygon.outpolygon.leftpoints.push(prevpolygon.bottomleft)
           }
@@ -328,7 +353,7 @@ const reTesselateCoplanarPolygons = (sourcepolygons) => {
           rightpoints: []
         }
         thispolygon.outpolygon.leftpoints.push(thispolygon.topleft)
-        if (vec2.distance(thispolygon.topleft, thispolygon.topright) > EPS) {
+        if (distance2d(thispolygon.topleft, thispolygon.topright) > EPS) {
           // we have a horizontal line at the top:
           thispolygon.outpolygon.rightpoints.push(thispolygon.topright)
         }

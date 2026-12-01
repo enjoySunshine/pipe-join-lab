@@ -9,6 +9,7 @@
 module.exports = {
   intersect: require('./intersect'),
   minkowski: require('../minkowski/minkowskiSum'),
+  pipeUnion: require('./pipeUnionFast'),
   scission: require('./scission'),
   subtract: require('./subtract'),
   union: require('./union')

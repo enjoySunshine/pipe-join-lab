@@ -1,0 +1,14 @@
+{
+  "recordedAt": "2026-12-01T19:49:26.084Z",
+  "protocol": "warmup=2 discarded, timed=5, median=3rd of ascending sorted samples",
+  "oldMedianMs": 52.2206,
+  "oldMediansPerRepeat": [
+    52.2206
+  ],
+  "newMedianMs": 0.7506,
+  "newMediansPerRepeat": [
+    0.7506
+  ],
+  "ratio": 0.0144,
+  "passesLessThanHalf": true
+}

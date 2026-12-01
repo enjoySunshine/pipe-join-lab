@@ -1,0 +1,107 @@
+{
+  "protocol": "warmup=2 discarded, timed=5, median=3rd of ascending sorted samples",
+  "repeats": 1,
+  "old": {
+    "engine": "baseline/src-old (original BSP + sweep retessellate)",
+    "runs": [
+      {
+        "samplesMs": [
+          54.851,
+          52.2206,
+          49.7619,
+          55.5576,
+          49.7953
+        ],
+        "sortedMs": [
+          49.7619,
+          49.7953,
+          52.2206,
+          54.851,
+          55.5576
+        ],
+        "medianMs": 52.2206,
+        "count": 126,
+        "volume": "8641.314709438946",
+        "expectedCount": 126,
+        "expectedVolume": "8641.314709438946",
+        "outputOk": true
+      }
+    ],
+    "medianMs": 52.2206
+  },
+  "new": {
+    "engine": "packages/modeling booleans.pipeUnion (direct 2D kernel)",
+    "runs": [
+      {
+        "samplesMs": [
+          0.7875,
+          0.6919,
+          0.7943,
+          0.6959,
+          0.7506
+        ],
+        "sortedMs": [
+          0.6919,
+          0.6959,
+          0.7506,
+          0.7875,
+          0.7943
+        ],
+        "medianMs": 0.7506,
+        "count": 126,
+        "volume": "8641.314709438946",
+        "expectedCount": 126,
+        "expectedVolume": "8641.314709438946",
+        "outputOk": true
+      }
+    ],
+    "medianMs": 0.7506
+  },
+  "ratioNewOverOld": 0.0144,
+  "speedup": 69.57,
+  "passesLessThanHalf": true,
+  "checks": {
+    "seg96": {
+      "seg": 96,
+      "count": 126,
+      "volume": "8641.314709438946",
+      "volumeOk": true,
+      "countOk": true,
+      "bbox": [
+        [
+          -10,
+          -10,
+          -10
+        ],
+        [
+          16,
+          10,
+          10
+        ]
+      ],
+      "maxY": 10,
+      "bboxOk": true
+    },
+    "seg8": {
+      "seg": 8,
+      "count": 22,
+      "volume": "7907.737367038066",
+      "volumeOk": true,
+      "countOk": true,
+      "bbox": [
+        [
+          -10,
+          -10,
+          -10
+        ],
+        [
+          16,
+          10,
+          10
+        ]
+      ],
+      "maxY": 10,
+      "bboxOk": true
+    }
+  }
+}
